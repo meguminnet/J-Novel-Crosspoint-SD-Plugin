@@ -33,7 +33,7 @@ for i in range(25):
         title = "Héros “Quoted” \u2019s: Vol/2"  # escapes, UTF-8 and FAT-illegal characters
     books.append({
         "volume": {"id": f"vol{i:02d}", "title": title, "shortTitle": f"Short {i}",
-                   "description": "x" * 400, "number": i},
+                   "description": "x" * (5000 if os.environ.get("BIG_BOOKS") else 400), "number": i},
         "status": "PREORDER" if i == 3 else "OWNED",
     })
 

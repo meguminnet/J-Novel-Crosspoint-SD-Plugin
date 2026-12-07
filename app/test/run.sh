@@ -36,6 +36,11 @@ expect "On reader"
 expect "Preorder"
 expect "Héros “Quoted” ’s: Vol/2"
 
+# 6 volumes no longer fit one response: the screen is filled from smaller requests.
+BIG_BOOKS=1 run "large library answers" "b"
+expect "Ascendance of a Bookworm: Part 2 Volume 1"
+expect "Page 1"
+
 run "download direct" "nc"
 expect "Downloading"
 expect "Saved to /J-Novel Club."

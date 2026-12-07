@@ -12,7 +12,6 @@
 
 #define RESP_CAP 24576  // one HTTP response body (library page or volume)
 #define MAX_ROWS 10     // volumes per page, before the screen limits it
-#define MIN_LIMIT 2     // smallest page tried when a response does not fit
 
 // ---------------------------------------------------------------- strings
 
@@ -645,20 +644,29 @@ static void mark_on_reader(void) {
   }
 }
 
-// Loads `limit` volumes from `skip`. Halves the page when the answer is too big.
+// Loads one screen (`limit` volumes from `skip`) in requests of `chunk` volumes.
+// A request whose answer does not fit RESP_CAP is retried with half the chunk,
+// and the smaller chunk is kept for later pages.
+static int chunk;
+
 static int load_page(void) {
-  for (;;) {
+  busy("J-Novel Club", "Loading your library\xE2\x80\xA6", 0);
+  int fetched = 0;
+  rowCount = 0;
+  hasMore = 0;
+  if (chunk < 1 || chunk > limit) chunk = limit;
+  while (fetched < limit) {
+    int want = limit - fetched < chunk ? limit - fetched : chunk;
     char url[200];
     Sb s;
     sb_init(&s, url, sizeof url);
     sb_add(&s, JNC_BASE "/app/v2/me/library?format=json&skip=");
-    sb_int(&s, skip);
+    sb_int(&s, skip + fetched);
     sb_add(&s, "&limit=");
-    sb_int(&s, limit);
-    busy("J-Novel Club", "Loading your library\xE2\x80\xA6", 0);
+    sb_int(&s, want);
     int r = authed_get(url, 0);
-    if (r == DSN_ERR_TOO_BIG && limit > MIN_LIMIT) {
-      limit /= 2;
+    if (r == DSN_ERR_TOO_BIG && chunk > 1) {
+      chunk = want / 2 > 0 ? want / 2 : 1;
       continue;
     }
     if (r == -200) return 0;
@@ -666,11 +674,11 @@ static int load_page(void) {
       net_error("Could not load the library", r);
       return 0;
     }
-    int books = jkey(body, bodyLen, 0, "books", 5);
-    rowCount = 0;
-    for (int i = 0; i < limit && i < MAX_ROWS; i++) {
+    int books = jkey(body, bodyLen, 0, "books", 5), got = 0;
+    for (int i = 0; i < want && rowCount < MAX_ROWS; i++) {
       int b = jidx(body, bodyLen, books, i);
       if (b < 0) break;
+      got++;
       Row *row = &rows[rowCount];
       jstr(body, bodyLen, jpath(body, bodyLen, b, "volume.id"), row->id, sizeof row->id);
       jstr(body, bodyLen, jpath(body, bodyLen, b, "volume.title"), row->title, sizeof row->title);
@@ -679,11 +687,13 @@ static int load_page(void) {
       if (row->id[0] && row->title[0]) rowCount++;
     }
     int last = jbool(body, bodyLen, jpath(body, bodyLen, 0, "pagination.lastPage"));
-    hasMore = last == 0 || (last < 0 && rowCount == limit);
-    loaded = 1;
-    mark_on_reader();
-    return 1;
+    hasMore = last == 0 || (last < 0 && got == want);
+    fetched += got;
+    if (!hasMore || got < want) break;
   }
+  loaded = 1;
+  mark_on_reader();
+  return 1;
 }
 
 // ---------------------------------------------------------------- download
