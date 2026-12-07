@@ -65,6 +65,10 @@ expect "Signed in as eve@example.com"
 grep -q '"email":"eve@example.com","password":"secret"' "$WORK/fs/app/config.json" || { echo "FAIL [$CASE] config.json not saved"; fails=$((fails + 1)); }
 grep -q '"id":"tok123"' "$WORK/fs/app/token.json" || { echo "FAIL [$CASE] token.json not saved"; fails=$((fails + 1)); }
 
+# An expired token (410) must trigger a new sign-in; here that sign-in is refused, which shows it ran.
+SETUP='echo "{\"id\":\"old\"}" > "$WORK/fs/app/token.json"; echo 410 > "$WORK/net/labs.j-novel.club/app/v2/me/library?format=json&skip=0&limit=6.status"; echo 401 > "$WORK/net/labs.j-novel.club/app/v2/auth/login?format=json.status"' run "expired token signs in again" "b"
+expect "J-Novel Club rejected this email and password."
+
 SETUP='echo 401 > "$WORK/net/labs.j-novel.club/app/v2/auth/login?format=json.status"' run "rejected sign-in" "b"
 expect "J-Novel Club rejected this email and password."
 

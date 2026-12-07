@@ -557,11 +557,12 @@ static int body_has(const char *word) {
 // 401 from the optimizer about its own password, not J-Novel Club's token.
 static int optimizer_refused(int r) { return r == 401 && body_has("ptimizer"); }
 
-// GET with the bearer token; signs in again once on a J-Novel Club 401.
+// GET with the bearer token; signs in again once when J-Novel Club refuses it.
 static int authed_get(const char *url, int optimizer) {
   if (!token[0] && !login()) return -200;  // status already set
   int r = http("GET", url, 1, optimizer, 0);
-  if (r == 401 && !(optimizer && optimizer_refused(r))) {
+  // 410: J-Novel Club's answer to an expired token.
+  if ((r == 401 || r == 410) && !(optimizer && optimizer_refused(r))) {
     token[0] = 0;
     if (!login()) return -200;
     r = http("GET", url, 1, optimizer, 0);
