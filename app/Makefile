@@ -7,7 +7,7 @@ RISCV ?= $(HOME)/.platformio/packages/toolchain-riscv32-esp/bin/riscv32-esp-elf-
 # Code, data and an 8 KB stack; the reader allocates exactly this much.
 CFLAGS = -march=rv32im -mabi=ilp32 -Os -ffreestanding -nostdlib -mno-relax \
          -fno-tree-loop-distribute-patterns -Wall -Wextra -Wno-unused-parameter \
-         -I$(DESSEN)/sdk -T $(DESSEN)/sdk/app.ld -Wl,--no-warn-rwx-segments -Wl,--defsym=APP_STACK=8192
+         -I$(DESSEN)/sdk -T $(DESSEN)/sdk/app.ld -Wl,--no-warn-rwx-segments -Wl,--defsym=APP_STACK=8192 -Wl,--defsym=APP_MEM=98304
 
 ../app.bin: jnc.c $(DESSEN)/sdk/dessen_calls.h
 	@mkdir -p build

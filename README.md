@@ -71,19 +71,30 @@ above. Older firmware ignores `app.bin` and keeps the list above.
    and type your email and password with the reader's keyboard. They are saved
    to the same `config.json` the web page uses, so you can also sign in from
    the web page as before. The password shows on screen while you type.
-3. Your library is listed newest first, one screen at a time. Press Down on
-   the last row (or swipe up) for the next page, Up on the first volume (or
-   swipe down) for the previous one.
-4. Press Confirm on a volume to download it to `/J-Novel Club/`. The app picks
+3. The first time, the app reads your whole library from J-Novel Club and
+   saves it on the card (in the plugin's folder), so later starts show it at
+   once. A large library takes a while to read; the screen shows how many
+   volumes it has read so far and does not respond until it ends. Up to 1,700
+   volumes are kept.
+4. Your library is listed by series, A to Z, with the number of volumes in
+   each. Press Confirm on a series to see its volumes in order; Back returns to
+   the series list. Press Down on the last row (or swipe up) for the next page,
+   Up on the first row (or swipe down) for the previous one.
+5. Each time the app starts it checks J-Novel Club for new purchases and, if
+   there are any, reads the library again. **Refresh library** (it shows when
+   the list was last read) does the same by hand, for example to update
+   preorders that have since been released.
+6. Press Confirm on a volume to download it to `/J-Novel Club/`. The app picks
    the EPUB (never a PDF) and checks that the file really is an EPUB before
    keeping it. Volumes already on the card are marked **On reader**; Confirm
-   opens them. Preorders are marked and can't be downloaded yet.
-5. **Settings and account** also turns the optimizer server on or off. The
+   opens them. Volumes marked **Preorder** can't be downloaded until they are
+   released.
+7. **Settings and account** also turns the optimizer server on or off. The
    server's URL and password are still set on the web page. If the optimizer
    doesn't answer, the app downloads straight from J-Novel Club and says so.
 
-While a volume downloads, the screen does not respond and there is no
-progress bar; the firmware does not offer either to apps yet. If the
+While a volume downloads, or the app checks for new purchases, the screen does
+not respond and there is no progress bar; the firmware does not offer either to apps yet. If the
 `/J-Novel Club/` folder doesn't exist, books are saved at the top of the card
 (apps can't create folders yet).
 

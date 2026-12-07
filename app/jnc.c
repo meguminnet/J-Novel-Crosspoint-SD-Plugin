@@ -284,8 +284,12 @@ static unsigned char resp[RESP_CAP];
 static const char *body;  // into resp, after the status and headers
 static int bodyLen;
 
+// Screen state. The series list has two action rows above the series; a
+// series' volume list has none. `sel` counts the action rows first.
+enum { SERIES, VOLUMES };
+static int mode = SERIES, curSeries, seriesSkip, seriesSel;
 static Row rows[MAX_ROWS];
-static int rowCount, skip, limit, hasMore, sel, loaded;  // sel 0 = the Settings row
+static int rowCount, skip, limit, total, sel;
 static char status[200];
 
 static int W, H, gutter, hintH, titleLh, bodyLh, smallLh;
@@ -421,31 +425,63 @@ static void busy(const char *title, const char *line1, const char *line2) {
 }
 
 static int rowHeight(void) { return bodyLh + smallLh + 16; }
-static int settingsHeight(void) { return bodyLh + 16; }
+static int actionHeight(void) { return bodyLh + 16; }
+static int actions(void) { return mode == SERIES ? 2 : 0; }
 
-static int list_top(void);
+// Cache state, read from library.idx (see the cache section).
+static int volCount, seriesCount, cacheLoaded;
+static uint32_t builtAt;
+
+static void action_label(int i, char *out, int cap) {
+  Sb s;
+  sb_init(&s, out, cap);
+  if (i == 0) {
+    sb_add(&s, "Settings and account");
+    return;
+  }
+  sb_add(&s, cacheLoaded ? "Refresh library" : "Read your library");
+  uint32_t now = dsn_time();
+  if (cacheLoaded && builtAt && now >= builtAt) {
+    uint32_t days = (now - builtAt) / 86400;
+    sb_add(&s, " (updated ");
+    if (days == 0) sb_add(&s, "today");
+    else if (days == 1) sb_add(&s, "yesterday");
+    else sb_int(&s, (int)days), sb_add(&s, " days ago");
+    sb_add(&s, ")");
+  }
+}
+
+static char seriesName[96];
+static int itemTop[MAX_ROWS + 3];  // y of each item as last drawn, for taps
 
 static void draw_list(void) {
-  char right[24];
+  char right[32], label[96];
   Sb s;
   sb_init(&s, right, sizeof right);
-  sb_add(&s, "Page ");
-  sb_int(&s, limit ? skip / limit + 1 : 1);
-  int y = header("J-Novel Club", right);
-  // Row 0: settings and account.
-  int h = settingsHeight();
-  if (sel == 0) dsn_fill_round(gutter - 12, y + 2, W - 2 * gutter + 24, h - 4, DSN_LIGHT_GRAY, 14, DSN_CORNERS_ALL);
-  text(gutter, y + 8, W - 2 * gutter, bodyLh, "Settings and account", DSN_FONT_BODY, DSN_ALIGN_LEFT, 1, 0);
-  y += h;
-  dsn_line(gutter, y, W - gutter, y, 1, DSN_LIGHT_GRAY);
+  if (total > limit) {
+    sb_add(&s, "Page ");
+    sb_int(&s, skip / limit + 1);
+    sb_add(&s, "/");
+    sb_int(&s, (total + limit - 1) / limit);
+  }
+  int y = header(mode == VOLUMES ? seriesName : "J-Novel Club", right[0] ? right : 0);
+  int n = actions();
+  for (int i = 0; i < n; i++) {
+    int h = actionHeight();
+    itemTop[i] = y;
+    if (sel == i) dsn_fill_round(gutter - 12, y + 2, W - 2 * gutter + 24, h - 4, DSN_LIGHT_GRAY, 14, DSN_CORNERS_ALL);
+    action_label(i, label, sizeof label);
+    text(gutter, y + 8, W - 2 * gutter, bodyLh, label, DSN_FONT_BODY, DSN_ALIGN_LEFT, 1, 0);
+    y += h;
+  }
+  if (n) dsn_line(gutter, y, W - gutter, y, 1, DSN_LIGHT_GRAY);
   int rh = rowHeight();
-  if (!rowCount && loaded)
-    text(gutter, y + 16, W - 2 * gutter, bodyLh, skip ? "No more volumes." : "No volumes in your library yet.",
-         DSN_FONT_BODY, DSN_ALIGN_LEFT, 2, 0);
+  if (!rowCount && cacheLoaded)
+    text(gutter, y + 16, W - 2 * gutter, bodyLh, "No volumes in your library yet.", DSN_FONT_BODY, DSN_ALIGN_LEFT, 2, 0);
   for (int i = 0; i < rowCount; i++, y += rh) {
     const Row *r = &rows[i];
-    int selected = sel == i + 1;
-    if (selected) dsn_fill_round(gutter - 12, y + 4, W - 2 * gutter + 24, rh - 8, DSN_LIGHT_GRAY, 14, DSN_CORNERS_ALL);
+    itemTop[n + i] = y;
+    if (sel == n + i) dsn_fill_round(gutter - 12, y + 4, W - 2 * gutter + 24, rh - 8, DSN_LIGHT_GRAY, 14, DSN_CORNERS_ALL);
     const char *mark = r->onReader ? "On reader" : seq(r->status, "PREORDER") ? "Preorder" : 0;
     int mw = mark ? (int)(dsn_measure_text(mark, slen(mark), DSN_FONT_SMALL, 0) >> 16) + 12 : 0;
     text(gutter, y + 8, W - 2 * gutter - mw, bodyLh, r->title, DSN_FONT_BODY, DSN_ALIGN_LEFT, 1,
@@ -453,22 +489,19 @@ static void draw_list(void) {
     if (r->sub[0]) text(gutter, y + 8 + bodyLh, W - 2 * gutter - mw, smallLh, r->sub, DSN_FONT_SMALL, DSN_ALIGN_LEFT, 1, 0);
     if (mark) text(W - gutter - mw + 12, y + 8, mw - 12, smallLh, mark, DSN_FONT_SMALL, DSN_ALIGN_RIGHT, 1, 0);
   }
-  if (rowCount && hasMore && sel == rowCount)
+  itemTop[n + rowCount] = y;
+  if (rowCount && skip + limit < total && sel == n + rowCount - 1)
     text(gutter, H - hintH - smallLh - 8, W - 2 * gutter, smallLh, "Down: next page", DSN_FONT_SMALL,
          DSN_ALIGN_RIGHT, 1, 0);
-  const Row *cur = sel > 0 && sel <= rowCount ? &rows[sel - 1] : 0;
-  hints("Exit", sel == 0 ? "Open" : cur && cur->onReader ? "Read" : "Download");
+  const Row *cur = sel >= n && sel < n + rowCount ? &rows[sel - n] : 0;
+  hints(mode == SERIES ? "Exit" : "Series", !cur ? "Open" : mode == SERIES ? "Volumes" : cur->onReader ? "Read" : "Download");
   dsn_refresh();
 }
 
-static int list_top(void) {
-  int y = 16 + titleLh + 6 + 8 + 2 * smallLh + 4;  // header with a status line
-  return y + settingsHeight();
-}
-
-// Volumes that fit one screen, at most MAX_ROWS.
+// Rows that fit one screen below the action rows, at most MAX_ROWS.
 static int rows_per_screen(void) {
-  int n = (H - hintH - smallLh - 16 - list_top()) / rowHeight();
+  int top = 16 + titleLh + 6 + 8 + 2 * smallLh + 4 + 2 * actionHeight();  // header with a status line
+  int n = (H - hintH - smallLh - 16 - top) / rowHeight();
   return n < 1 ? 1 : n > MAX_ROWS ? MAX_ROWS : n;
 }
 
@@ -644,56 +677,338 @@ static void mark_on_reader(void) {
   }
 }
 
-// Loads one screen (`limit` volumes from `skip`) in requests of `chunk` volumes.
-// A request whose answer does not fit RESP_CAP is retried with half the chunk,
-// and the smaller chunk is kept for later pages.
-static int chunk;
+// ---------------------------------------------------------------- library cache
+// The whole library is read once (or on Refresh) and kept on the card:
+//   lib-<g>NN.dat  volume records, RECS_PER_FILE per file (dessen cannot append)
+//   library.idx    header, volume order (by series, then number), series table
+// <g> alternates between 'a' and 'b' so a failed refresh keeps the old cache.
 
-static int load_page(void) {
-  busy("J-Novel Club", "Loading your library\xE2\x80\xA6", 0);
-  int fetched = 0;
-  rowCount = 0;
-  hasMore = 0;
-  if (chunk < 1 || chunk > limit) chunk = limit;
-  while (fetched < limit) {
-    int want = limit - fetched < chunk ? limit - fetched : chunk;
-    char url[200];
+#define REC_SIZE 320
+#define RECS_PER_FILE 32
+#define MAX_VOLUMES 1700  // sort keys (8 bytes) and the index (6 bytes) share resp
+#define IDX_HEADER 16
+
+typedef struct {
+  char id[32];
+  uint16_t number;
+  uint8_t flags;  // REC_PREORDER
+  uint8_t pad;
+  char purchased[28];
+  char series[96];
+  char title[128];
+  char sub[32];
+} Rec;
+#define REC_PREORDER 1
+typedef char rec_size_check[sizeof(Rec) == REC_SIZE ? 1 : -1];
+
+static unsigned char recbuf[RECS_PER_FILE * REC_SIZE];  // records being written, then the index
+static char gen = 'a';
+static int chunk;  // volumes per library request; halved when an answer does not fit
+
+static unsigned rd16(const unsigned char *p) { return p[0] | p[1] << 8; }
+static void wr16(unsigned char *p, unsigned v) { p[0] = (unsigned char)v, p[1] = (unsigned char)(v >> 8); }
+static uint32_t rd32(const unsigned char *p) { return rd16(p) | (uint32_t)rd16(p + 2) << 16; }
+static void wr32(unsigned char *p, uint32_t v) { wr16(p, v & 0xffff), wr16(p + 2, v >> 16); }
+
+static void rec_path(char *out, int cap, char g, int file) {
+  char leaf[16] = "lib-a00.dat";
+  leaf[4] = g;
+  leaf[5] = (char)('0' + file / 10 % 10);
+  leaf[6] = (char)('0' + file % 10);
+  if (file >= 100) leaf[4] = (char)(g == 'a' ? 'A' : 'B'), leaf[5] = (char)('0' + file / 100 % 10);  // up to 999
+  app_path(out, cap, leaf);
+}
+
+static void idx_path(char *out, int cap) { app_path(out, cap, "library.idx"); }
+
+static int read_rec(int recNo, Rec *r) {
+  char path[128];
+  rec_path(path, sizeof path, gen, recNo / RECS_PER_FILE);
+  return dsn_fs_read_at(path, slen(path), (unsigned)(recNo % RECS_PER_FILE) * REC_SIZE, r, REC_SIZE) == REC_SIZE;
+}
+
+static int idx_read(unsigned offset, void *out, int n) {
+  char path[128];
+  idx_path(path, sizeof path);
+  return dsn_fs_read_at(path, slen(path), offset, out, n) == n;
+}
+
+// Position `pos` in series order -> record number.
+static int order_at(int pos) {
+  unsigned char b[2];
+  return idx_read(IDX_HEADER + 2u * (unsigned)pos, b, 2) ? (int)rd16(b) : -1;
+}
+
+// Series i -> its first position in the order and its volume count.
+static int series_at(int i, int *first, int *count) {
+  unsigned char b[4];
+  if (!idx_read(IDX_HEADER + 2u * (unsigned)volCount + 4u * (unsigned)i, b, 4)) return 0;
+  *first = (int)rd16(b), *count = (int)rd16(b + 2);
+  return 1;
+}
+
+static void load_cache(void) {
+  unsigned char h[IDX_HEADER];
+  cacheLoaded = idx_read(0, h, IDX_HEADER) && h[0] == 'J' && h[1] == 'N' && h[2] == 'C' && h[3] == '1';
+  if (!cacheLoaded) return;
+  volCount = (int)rd16(h + 4), seriesCount = (int)rd16(h + 6), builtAt = rd32(h + 8), gen = (char)h[12];
+}
+
+// Series name from a title, when J-Novel Club gives none: drop "Volume N…".
+static void series_from_title(const char *title, char *out, int cap) {
+  int n = slen(title), cut = n;
+  for (int i = 0; i + 4 < n; i++) {
+    if (title[i] != ' ') continue;
+    const char *w = title + i + 1;
+    int wl = seqi_n(w, 7, "volume ") ? 7 : seqi_n(w, 5, "vol. ") ? 5 : 0;
+    if (wl && w[wl] >= '0' && w[wl] <= '9') cut = i;
+  }
+  while (cut > 0 && (title[cut - 1] == ' ' || title[cut - 1] == ':' || title[cut - 1] == ',' || title[cut - 1] == '-'))
+    cut--;
+  scopy(out, cap, title, cut ? cut : n);
+}
+
+static void fill_rec(Rec *r, int b) {
+  char tmp[16];
+  for (int i = 0; i < REC_SIZE; i++) ((char *)r)[i] = 0;
+  jstr(body, bodyLen, jpath(body, bodyLen, b, "volume.id"), r->id, sizeof r->id);
+  jstr(body, bodyLen, jpath(body, bodyLen, b, "volume.title"), r->title, sizeof r->title);
+  jstr(body, bodyLen, jpath(body, bodyLen, b, "volume.shortTitle"), r->sub, sizeof r->sub);
+  jstr(body, bodyLen, jkey(body, bodyLen, b, "purchased", 9), r->purchased, sizeof r->purchased);
+  jstr(body, bodyLen, jkey(body, bodyLen, b, "status", 6), tmp, sizeof tmp);
+  if (seq(tmp, "PREORDER")) r->flags |= REC_PREORDER;
+  if (jstr(body, bodyLen, jpath(body, bodyLen, b, "serie.title"), r->series, sizeof r->series) <= 0)
+    series_from_title(r->title, r->series, sizeof r->series);
+  int v = jpath(body, bodyLen, b, "volume.number"), num = 0;
+  if (v >= 0)
+    for (int i = jws(body, bodyLen, v); i < bodyLen && body[i] >= '0' && body[i] <= '9'; i++) num = num * 10 + body[i] - '0';
+  r->number = (uint16_t)(num > 65535 ? 65535 : num);
+}
+
+static uint32_t series_hash(const Rec *r, char *norm, int cap) {
+  int n = name_key(r->series, slen(r->series), norm, cap);
+  uint32_t hash = 2166136261u;
+  for (int i = 0; i < n; i++) hash = (hash ^ (unsigned char)norm[i]) * 16777619u;
+  return hash;
+}
+
+static int key_cmp(const unsigned char *a, const unsigned char *b, int n) {
+  for (int i = 0; i < n; i++)
+    if (a[i] != b[i]) return a[i] < b[i] ? -1 : 1;
+  return 0;
+}
+
+static void key_swap(unsigned char *a, unsigned char *b, int w) {
+  for (int i = 0; i < w; i++) {
+    unsigned char t = a[i];
+    a[i] = b[i], b[i] = t;
+  }
+}
+
+static void sift(unsigned char *k, int w, int root, int n) {
+  for (;;) {
+    int child = 2 * root + 1;
+    if (child >= n) return;
+    if (child + 1 < n && key_cmp(k + w * child, k + w * (child + 1), w) < 0) child++;
+    if (key_cmp(k + w * root, k + w * child, w) >= 0) return;
+    key_swap(k + w * root, k + w * child, w);
+    root = child;
+  }
+}
+
+// Heap sort of n keys of w bytes, compared bytewise.
+static void heap_sort(unsigned char *k, int w, int n) {
+  for (int i = n / 2 - 1; i >= 0; i--) sift(k, w, i, n);
+  for (int end = n - 1; end > 0; end--) {
+    key_swap(k, k + w * end, w);
+    sift(k, w, 0, end);
+  }
+}
+
+static int flush_recs(char g, int file, int n) {
+  char path[128];
+  rec_path(path, sizeof path, g, file);
+  return n == 0 || dsn_fs_write(path, slen(path), recbuf, n * REC_SIZE) == 0;
+}
+
+// Reads the whole library into a new cache. 1 on success.
+static int build_cache(void) {
+  if (!token[0] && !login()) return 0;
+  char newGen = gen == 'a' ? 'b' : 'a';
+  int count = 0, inBuf = 0, file = 0, truncated = 0;
+  if (chunk < 1) chunk = 8;
+  for (;;) {
+    char url[200], line[64];
     Sb s;
+    sb_init(&s, line, sizeof line);
+    sb_int(&s, count);
+    sb_add(&s, " volumes so far");
+    busy("Reading your library", line, "This takes a while for a large library. The screen does not respond until it ends.");
     sb_init(&s, url, sizeof url);
-    sb_add(&s, JNC_BASE "/app/v2/me/library?format=json&skip=");
-    sb_int(&s, skip + fetched);
+    sb_add(&s, JNC_BASE "/app/v2/me/library?include=serie&format=json&skip=");
+    sb_int(&s, count);
     sb_add(&s, "&limit=");
-    sb_int(&s, want);
+    sb_int(&s, chunk);
     int r = authed_get(url, 0);
     if (r == DSN_ERR_TOO_BIG && chunk > 1) {
-      chunk = want / 2 > 0 ? want / 2 : 1;
+      chunk /= 2;
       continue;
     }
     if (r == -200) return 0;
     if (r < 200 || r >= 300) {
-      net_error("Could not load the library", r);
+      net_error("Could not read the library", r);
       return 0;
     }
     int books = jkey(body, bodyLen, 0, "books", 5), got = 0;
-    for (int i = 0; i < want && rowCount < MAX_ROWS; i++) {
+    for (int i = 0;; i++) {
       int b = jidx(body, bodyLen, books, i);
       if (b < 0) break;
       got++;
-      Row *row = &rows[rowCount];
-      jstr(body, bodyLen, jpath(body, bodyLen, b, "volume.id"), row->id, sizeof row->id);
-      jstr(body, bodyLen, jpath(body, bodyLen, b, "volume.title"), row->title, sizeof row->title);
-      jstr(body, bodyLen, jpath(body, bodyLen, b, "volume.shortTitle"), row->sub, sizeof row->sub);
-      jstr(body, bodyLen, jkey(body, bodyLen, b, "status", 6), row->status, sizeof row->status);
-      if (row->id[0] && row->title[0]) rowCount++;
+      Rec *rec = (Rec *)(recbuf + inBuf * REC_SIZE);
+      fill_rec(rec, b);
+      if (!rec->id[0] || !rec->title[0]) continue;
+      if (count == MAX_VOLUMES) {
+        truncated = 1;
+        break;
+      }
+      count++;
+      if (++inBuf == RECS_PER_FILE) {
+        if (!flush_recs(newGen, file++, inBuf)) {
+          set_status("Could not save the library on the card.", 0);
+          return 0;
+        }
+        inBuf = 0;
+      }
     }
     int last = jbool(body, bodyLen, jpath(body, bodyLen, 0, "pagination.lastPage"));
-    hasMore = last == 0 || (last < 0 && got == want);
-    fetched += got;
-    if (!hasMore || got < want) break;
+    if (truncated || last == 1 || got < chunk || (last < 0 && got == 0)) break;
   }
-  loaded = 1;
-  mark_on_reader();
+  if (!flush_recs(newGen, file, inBuf)) {
+    set_status("Could not save the library on the card.", 0);
+    return 0;
+  }
+
+  // Sorting, now that the network is done. Volumes: 8-byte keys in resp
+  // (series hash, number, record), which groups each series in number order.
+  busy("Reading your library", "Sorting by series\xE2\x80\xA6", 0);
+  char saved = gen, norm[96];
+  gen = newGen;
+  Rec r;
+  unsigned char *vk = resp;
+  for (int i = 0; i < count; i++) {
+    if (!read_rec(i, &r)) {
+      gen = saved;
+      set_status("Could not read the library back from the card.", 0);
+      return 0;
+    }
+    uint32_t h = series_hash(&r, norm, sizeof norm);
+    unsigned char *k = vk + 8 * i;
+    k[0] = (unsigned char)(h >> 24), k[1] = (unsigned char)(h >> 16), k[2] = (unsigned char)(h >> 8), k[3] = (unsigned char)h;
+    k[4] = (unsigned char)(r.number >> 8), k[5] = (unsigned char)r.number;
+    k[6] = (unsigned char)(i >> 8), k[7] = (unsigned char)i;
+  }
+  heap_sort(vk, 8, count);
+
+  // Index after the keys: header, volume order, then the series table.
+  unsigned char *ix = resp + 8 * count;
+  int series = 0;
+  for (int i = 0; i < count; i++) {
+    wr16(ix + IDX_HEADER + 2 * i, (unsigned)(vk[8 * i + 6] << 8 | vk[8 * i + 7]));
+    if (i == 0 || key_cmp(vk + 8 * i, vk + 8 * (i - 1), 4) != 0) series++;
+  }
+  // Series: keys in recbuf of as much of the name as fits, then first and count.
+  int w = (int)sizeof recbuf / (series ? series : 1);
+  if (w > 32) w = 32;
+  int prefix = w - 4;
+  for (int i = 0, g = -1; i < count; i++) {
+    unsigned char *k;
+    if (i == 0 || key_cmp(vk + 8 * i, vk + 8 * (i - 1), 4) != 0) {
+      g++;
+      k = recbuf + w * g;
+      read_rec((int)rd16(ix + IDX_HEADER + 2 * i), &r);
+      int n = name_key(r.series, slen(r.series), norm, sizeof norm);
+      for (int j = 0; j < prefix; j++) k[j] = j < n ? (unsigned char)norm[j] : 0;
+      k[prefix] = (unsigned char)(i >> 8), k[prefix + 1] = (unsigned char)i;
+      k[prefix + 2] = k[prefix + 3] = 0;
+    }
+    k = recbuf + w * g;
+    unsigned c = (unsigned)(k[prefix + 2] << 8 | k[prefix + 3]) + 1;
+    k[prefix + 2] = (unsigned char)(c >> 8), k[prefix + 3] = (unsigned char)c;
+  }
+  heap_sort(recbuf, w, series);
+  int pos = IDX_HEADER + 2 * count;
+  for (int g = 0; g < series; g++) {
+    const unsigned char *k = recbuf + w * g;
+    wr16(ix + pos + 4 * g, (unsigned)(k[prefix] << 8 | k[prefix + 1]));
+    wr16(ix + pos + 4 * g + 2, (unsigned)(k[prefix + 2] << 8 | k[prefix + 3]));
+  }
+  ix[0] = 'J', ix[1] = 'N', ix[2] = 'C', ix[3] = '1';
+  wr16(ix + 4, (unsigned)count);
+  wr16(ix + 6, (unsigned)series);
+  wr32(ix + 8, dsn_time());
+  ix[12] = (unsigned char)newGen;
+  ix[13] = ix[14] = ix[15] = 0;
+  char path[128];
+  idx_path(path, sizeof path);
+  if (dsn_fs_write(path, slen(path), ix, pos + 4 * series) != 0) {
+    gen = saved;
+    set_status("Could not save the library index on the card.", 0);
+    return 0;
+  }
+  // The old generation is no longer referenced.
+  for (int f = 0; f < 1000; f++) {
+    rec_path(path, sizeof path, saved, f);
+    if (dsn_fs_delete(path, slen(path)) != 0) break;
+  }
+  load_cache();
+  Sb s;
+  sb_init(&s, status, sizeof status);
+  sb_int(&s, volCount);
+  sb_add(&s, " volumes in ");
+  sb_int(&s, seriesCount);
+  sb_add(&s, " series.");
+  if (truncated) sb_add(&s, " Only the first "), sb_int(&s, MAX_VOLUMES), sb_add(&s, " fit.");
   return 1;
+}
+
+// Fills rows[] for the current screen from the cache.
+static void load_rows(void) {
+  Rec r;
+  rowCount = 0;
+  if (!cacheLoaded) {
+    total = 0;
+    return;
+  }
+  if (mode == SERIES) {
+    total = seriesCount;
+    for (int i = skip; i < total && rowCount < limit; i++) {
+      int first, n, rec;
+      if (!series_at(i, &first, &n) || (rec = order_at(first)) < 0 || !read_rec(rec, &r)) break;
+      Row *row = &rows[rowCount++];
+      scopy(row->title, sizeof row->title, r.series, slen(r.series));
+      Sb s;
+      sb_init(&s, row->sub, sizeof row->sub);
+      sb_int(&s, n);
+      sb_add(&s, n == 1 ? " volume" : " volumes");
+      row->id[0] = row->status[0] = 0;
+      row->onReader = 0;
+    }
+    return;
+  }
+  int first, n;
+  if (!series_at(curSeries, &first, &n)) n = 0;
+  total = n;
+  for (int i = skip; i < n && rowCount < limit; i++) {
+    int rec = order_at(first + i);
+    if (rec < 0 || !read_rec(rec, &r)) break;
+    Row *row = &rows[rowCount++];
+    scopy(row->id, sizeof row->id, r.id, slen(r.id));
+    scopy(row->title, sizeof row->title, r.title, slen(r.title));
+    scopy(row->sub, sizeof row->sub, r.sub, slen(r.sub));
+    scopy(row->status, sizeof row->status, r.flags & REC_PREORDER ? "PREORDER" : "", r.flags & REC_PREORDER ? 8 : 0);
+    if (i == 0 || !seriesName[0]) scopy(seriesName, sizeof seriesName, r.series, slen(r.series));
+  }
+  mark_on_reader();
 }
 
 // ---------------------------------------------------------------- download
@@ -727,6 +1042,12 @@ static int looks_like_epub(const char *path) {
   return 1;
 }
 
+static void no_epub(const Row *row) {
+  if (seq(row->status, "PREORDER")) set_status("This volume is a preorder and cannot be downloaded yet.", 0);
+  else set_status("No EPUB for this volume (PDF only, or not released yet).", 0);
+}
+
+// The cached preorder mark can be out of date, so a preorder is still tried.
 static void download(Row *row) {
   char url[700], dest[260], name[200];
   Sb s;
@@ -757,7 +1078,7 @@ static void download(Row *row) {
       continue;
     }
     if (r == 404 || r == 415) {
-      set_status("No EPUB for this volume (PDF only, or not released yet).", 0);
+      no_epub(row);
       return;
     }
     if (r < 200 || r >= 300) {
@@ -765,7 +1086,7 @@ static void download(Row *row) {
       return;
     }
     if (!epub_link(base, url, sizeof url)) {
-      set_status("No EPUB for this volume (PDF only, or not released yet).", 0);
+      no_epub(row);
       return;
     }
     break;
@@ -856,7 +1177,7 @@ static int settings(void) {
     items[0] = signedIn;
     items[1] = opt;
     items[2] = "Back to the library";
-    int y = header("Settings and account", 0) + 8, h = settingsHeight();
+    int y = header("Settings and account", 0) + 8, h = actionHeight();
     for (int i = 0; i < 3; i++, y += h) {
       if (i == item) dsn_fill_round(gutter - 12, y + 2, W - 2 * gutter + 24, h - 4, DSN_LIGHT_GRAY, 14, DSN_CORNERS_ALL);
       text(gutter, y + 8, W - 2 * gutter, bodyLh, items[i], DSN_FONT_BODY, DSN_ALIGN_LEFT, 1, 0);
@@ -911,6 +1232,34 @@ static int settings(void) {
 
 // ---------------------------------------------------------------- main
 
+static void show(int newMode, int newSkip, int newSel) {
+  mode = newMode, skip = newSkip;
+  load_rows();
+  int n = actions() + rowCount;
+  sel = newSel < 0 ? 0 : newSel >= n ? (n ? n - 1 : 0) : newSel;
+}
+
+// The library grew if J-Novel Club has a volume past the cached count; this
+// holds whatever order it lists purchases in. Failures change nothing.
+static int library_grew(void) {
+  if (!cacheLoaded || volCount >= MAX_VOLUMES || !cfg.email[0]) return 0;
+  char url[160];
+  Sb s;
+  sb_init(&s, url, sizeof url);
+  sb_add(&s, JNC_BASE "/app/v2/me/library?include=serie&format=json&skip=");
+  sb_int(&s, volCount);
+  sb_add(&s, "&limit=1");
+  int r = authed_get(url, 0);
+  if (r < 200 || r >= 300) return 0;
+  return jidx(body, bodyLen, jkey(body, bodyLen, 0, "books", 5), 0) >= 0;
+}
+
+static void refresh_library(void) {
+  status[0] = 0;
+  if (build_cache()) show(SERIES, 0, 2);
+  else show(mode, skip, sel);
+}
+
 int main(void) {
   dsn_device_info info;
   dsn_device(&info, sizeof info);
@@ -924,60 +1273,60 @@ int main(void) {
   if (dsn_fs_app_dir(appDir, sizeof appDir) < 0) appDir[0] = 0;
   load_config();
   load_token();
+  load_cache();
   limit = rows_per_screen();
-  skip = 0;
-  sel = 0;
-  if (cfg.email[0] && cfg.password[0]) {
-    load_page();
-    if (rowCount) sel = 1;
+  haveDestDir = dsn_fs_list(destDir, slen(destDir), resp, 4) != DSN_ERR_IO;
+  if (cacheLoaded) {
+    show(SERIES, 0, 2);
+    set_status("Checking for new purchases\xE2\x80\xA6", 0);
+    draw_list();
+    if (library_grew()) {
+      refresh_library();
+    } else if (seq(status, "Checking for new purchases\xE2\x80\xA6")) {
+      status[0] = 0;
+    }
+  } else if (cfg.email[0] && cfg.password[0]) {
+    refresh_library();
   } else {
     set_status("Sign in first: open Settings and account.", 0);
+    show(SERIES, 0, 0);
   }
 
   for (;;) {
     draw_list();
-    int e = dsn_wait_event(), t = DSN_EV_TYPE(e);
+    int e = dsn_wait_event(), t = DSN_EV_TYPE(e), n = actions();
     if (t == DSN_EV_TAP) {
-      int y = DSN_EV_Y(e), top = list_top() - settingsHeight();
-      if (!status[0]) top -= 2 * smallLh + 4;
-      if (y < top) continue;
-      int r = y < top + settingsHeight() ? 0 : 1 + (y - top - settingsHeight()) / rowHeight();
-      if (r > rowCount) continue;
-      sel = r;
+      int y = DSN_EV_Y(e), hit = -1;
+      for (int i = 0; i < n + rowCount; i++)
+        if (y >= itemTop[i] && y < itemTop[i + 1]) hit = i;
+      if (hit < 0) continue;
+      sel = hit;
       t = DSN_EV_CONFIRM;
     }
-    if (t == DSN_EV_BACK) return 0;
-    if (t == DSN_EV_PREV || t == DSN_EV_SWIPE_DOWN) {
-      if (t == DSN_EV_PREV && sel > 0) {
-        sel--;
-      } else if (skip > 0) {
-        skip = skip > limit ? skip - limit : 0;
-        status[0] = 0;
-        load_page();
-        sel = rowCount;
-      }
+    if (t == DSN_EV_BACK) {
+      if (mode == SERIES) return 0;
+      status[0] = 0;
+      show(SERIES, seriesSkip, seriesSel);
+    } else if (t == DSN_EV_PREV || t == DSN_EV_SWIPE_DOWN) {
+      if (t == DSN_EV_PREV && sel > 0) sel--;
+      else if (skip > 0) status[0] = 0, show(mode, skip > limit ? skip - limit : 0, n + limit - 1);
     } else if (t == DSN_EV_NEXT || t == DSN_EV_SWIPE_UP) {
-      if (t == DSN_EV_NEXT && sel < rowCount) {
-        sel++;
-      } else if (hasMore) {
-        skip += limit;
-        status[0] = 0;
-        load_page();
-        sel = rowCount ? 1 : 0;
-      }
+      if (t == DSN_EV_NEXT && sel < n + rowCount - 1) sel++;
+      else if (skip + limit < total) status[0] = 0, show(mode, skip + limit, n);
     } else if (t == DSN_EV_CONFIRM) {
-      if (sel == 0) {
-        if (settings()) {
-          skip = 0;
-          load_page();
-          sel = rowCount ? 1 : 0;
-        }
-      } else if (rows[sel - 1].onReader) {
-        open_row(&rows[sel - 1]);
-      } else if (seq(rows[sel - 1].status, "PREORDER")) {
-        set_status("This volume is a preorder and cannot be downloaded yet.", 0);
-      } else {
-        download(&rows[sel - 1]);
+      if (mode == SERIES && sel == 0) {
+        if (settings()) refresh_library();
+        else show(SERIES, skip, sel);
+      } else if (mode == SERIES && sel == 1) {
+        refresh_library();
+      } else if (mode == SERIES && sel >= n && sel < n + rowCount) {
+        seriesSkip = skip, seriesSel = sel, curSeries = skip + sel - n;
+        status[0] = 0;
+        show(VOLUMES, 0, 0);
+      } else if (mode == VOLUMES && sel < rowCount) {
+        Row *row = &rows[sel];
+        if (row->onReader) open_row(row);
+        else download(row);
       }
     }
   }
