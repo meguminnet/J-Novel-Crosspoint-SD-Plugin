@@ -6,7 +6,35 @@ fetches volumes already in your library; it does not order books or buy coins.
 
 This plugin has relied on https://github.com/Anpanator/jnc-downloader and uses the same license.
 
+## New with firmware that runs dessen apps
+
+Newer CrossPoint firmware can run small apps from the SD card ("dessen"
+apps). On that firmware the plugin runs its own app, which adds:
+
+- **Sign in on the reader.** Type your J-Novel Club email and password with
+  the reader's keyboard; the web page is no longer needed to get started.
+- **Your whole library, by series.** The app reads your full library once,
+  keeps it on the SD card, and lists it by series from A to Z, with each
+  series' volumes in order. Later starts show it at once.
+- **New purchases found on their own.** Each start checks for new purchases
+  and updates the list; **Refresh library** does it by hand.
+- **Always the EPUB.** The app picks the EPUB download (never a PDF) and
+  checks that the file really is an EPUB before keeping it.
+- **Books on the card are marked.** Volumes already in `/J-Novel Club/` show
+  **On reader**, and Confirm opens them. Preorders are marked too.
+- **Optimizer switch on the reader**, and if the optimizer server doesn't
+  answer, the download comes straight from J-Novel Club instead of failing.
+- **Expired sign-ins are renewed** without any action from you.
+
+Older firmware ignores the app and keeps working as before. Details are in
+[the app's section](#on-the-reader-with-firmware-that-runs-dessen-apps-preview)
+below.
+
 ## Set up (once, from a browser)
+
+With firmware that runs dessen apps you can skip this and sign in on the reader
+instead (**Settings and account → Sign in to J-Novel Club**). The optimizer
+server's URL and password are still set here.
 
 1. Open the device web page → **Settings** → the J-Novel Club card.
 2. Enter your J-Novel Club email and password.
@@ -120,9 +148,10 @@ J-Novel Club in dessen's desktop runner.
 
 ## Notes
 
-- If the optimizer server is unreachable, downloads fail; they don't fall back
-  to J-Novel Club on their own. Untick **Use the optimizer server** to download
-  directly until it's back.
+- If the optimizer server is unreachable, downloads from the browser page and
+  from the older on-reader list fail; they don't fall back to J-Novel Club on
+  their own. Untick **Use the optimizer server** to download directly until
+  it's back. The dessen app falls back to J-Novel Club by itself.
 - Through the optimizer, the first download of a volume may take a while
   while the server works; repeats are instant.
 - Sign-in only works with an account created directly on J-Novel Club. Accounts
