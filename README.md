@@ -60,6 +60,38 @@ wants "skip this many volumes". With ten volumes a page the skip is the page
 number with a zero added (page 2 skips 20), which needs no arithmetic. That
 gives the older volumes from the 11th on; **Latest 10** covers the first ten.
 
+### On the reader, with firmware that runs dessen apps (preview)
+
+Newer CrossPoint firmware can run small apps from the SD card ("dessen" apps).
+On that firmware the plugin opens its own app (`app.bin`) instead of the list
+above. Older firmware ignores `app.bin` and keeps the list above.
+
+1. Go to **Plugins → J-Novel Club**.
+2. The first time, choose **Settings and account → Sign in to J-Novel Club**
+   and type your email and password with the reader's keyboard. They are saved
+   to the same `config.json` the web page uses, so you can also sign in from
+   the web page as before. The password shows on screen while you type.
+3. Your library is listed newest first, one screen at a time. Press Down on
+   the last row (or swipe up) for the next page, Up on the first volume (or
+   swipe down) for the previous one.
+4. Press Confirm on a volume to download it to `/J-Novel Club/`. The app picks
+   the EPUB (never a PDF) and checks that the file really is an EPUB before
+   keeping it. Volumes already on the card are marked **On reader**; Confirm
+   opens them. Preorders are marked and can't be downloaded yet.
+5. **Settings and account** also turns the optimizer server on or off. The
+   server's URL and password are still set on the web page. If the optimizer
+   doesn't answer, the app downloads straight from J-Novel Club and says so.
+
+While a volume downloads, the screen does not respond and there is no
+progress bar; the firmware does not offer either to apps yet. If the
+`/J-Novel Club/` folder doesn't exist, books are saved at the top of the card
+(apps can't create folders yet).
+
+To build `app.bin` yourself, see `app/Makefile` (it needs a
+[dessen](https://github.com/Free-Ink/dessen) checkout matching your firmware
+and PlatformIO's RISC-V toolchain); `make test` runs the app against a fake
+J-Novel Club in dessen's desktop runner.
+
 ### From the browser: your full library
 
 1. On the J-Novel Club card, under **Library**, tap **Load library**.

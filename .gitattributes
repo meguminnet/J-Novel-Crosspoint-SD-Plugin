@@ -1,3 +1,4 @@
 # Keep dev-only files out of release source archives
 test/ export-ignore
 package.json export-ignore
+app/ export-ignore

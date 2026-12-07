@@ -16,3 +16,4 @@ epub-optimizer/cache/
 # Local emulators (Crosspoint emulator, iOS/desktop simulator) with their firmware clones, builds and tests
 emulator/
 simulator/
+app/build/
