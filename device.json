@@ -58,7 +58,7 @@
     "dest_dir": "/J-Novel Club",
     "filename": "{title}.epub"
   },
-  "description": "Your library, 10 volumes a page. Full library: web page, Settings.",
+  "description": "Your J-Novel Club library by series. Sign in on the reader.",
   "author": "Megu",
   "version": "1.5.3"
 }

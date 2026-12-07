@@ -27,7 +27,7 @@ apps). On that firmware the plugin runs its own app, which adds:
 - **Expired sign-ins are renewed** without any action from you.
 
 Older firmware ignores the app and keeps working as before. Details are in
-[the app's section](#on-the-reader-with-firmware-that-runs-dessen-apps-preview)
+[On the reader](#on-the-reader)
 below.
 
 ## Set up (once, from a browser)
@@ -65,34 +65,11 @@ server checks that the file itself is a valid EPUB.
 
 ## Use
 
-### On the reader: your whole library, 10 volumes a page
+### On the reader
 
-1. On the reader, go to **Plugins → J-Novel Club** (from the home screen).
-2. Pick **Latest 10** for your ten newest volumes, or **Older volumes** to page
-   through everything else, ten at a time, with **Next page** and
-   **Previous page**. Each row shows the volume's full title with its short
-   title underneath. Press Confirm (or tap) to download a volume as an EPUB to
-   `/J-Novel Club/` on the SD card.
-
-The reader always downloads the first file J-Novel Club lists for a volume. For
-some manga that is a PDF, which would be saved under an `.epub` name and won't
-open. If that happens, use **Send** on the browser page instead (it picks the
-EPUB), or use the optimizer server, which delivers only valid EPUBs.
-
-Hidden series don't apply on the reader. The reader's list is always newest
-first and always shows everything; hiding, searching by series and
-multi-select are on the browser page (below).
-
-How the paging works: the firmware asks for pages by number, while J-Novel Club
-wants "skip this many volumes". With ten volumes a page the skip is the page
-number with a zero added (page 2 skips 20), which needs no arithmetic. That
-gives the older volumes from the 11th on; **Latest 10** covers the first ten.
-
-### On the reader, with firmware that runs dessen apps (preview)
-
-Newer CrossPoint firmware can run small apps from the SD card ("dessen" apps).
-On that firmware the plugin opens its own app (`app.bin`) instead of the list
-above. Older firmware ignores `app.bin` and keeps the list above.
+This needs CrossPoint firmware that runs dessen apps. The plugin opens its own
+app (`app.bin`). For older firmware, see
+[On older firmware](#on-older-firmware) below.
 
 1. Go to **Plugins → J-Novel Club**.
 2. The first time, choose **Settings and account → Sign in to J-Novel Club**
@@ -131,6 +108,23 @@ To build `app.bin` yourself, see `app/Makefile` (it needs a
 and PlatformIO's RISC-V toolchain); `make test` runs the app against a fake
 J-Novel Club in dessen's desktop runner.
 
+### On older firmware
+
+Firmware that can't run dessen apps ignores `app.bin` and shows a simpler
+list from `device.json` instead. Sign in on the web page first (see Set up).
+
+1. Go to **Plugins → J-Novel Club**.
+2. Pick **Latest 10** for your ten newest volumes, or **Older volumes** to page
+   through the rest, ten at a time. Press Confirm (or tap) on a volume to
+   download it to `/J-Novel Club/`.
+
+This list is always newest first, without series. It downloads the first file
+J-Novel Club lists for a volume, which for some manga is a PDF saved under an
+`.epub` name that won't open; use **Send** on the browser page instead, or the
+optimizer server. The firmware asks for pages by number while J-Novel Club
+wants "skip this many volumes", so the list uses ten volumes a page: page 2
+skips 20.
+
 ### From the browser: your full library
 
 1. On the J-Novel Club card, under **Library**, tap **Load library**.
@@ -149,7 +143,7 @@ J-Novel Club in dessen's desktop runner.
 ## Notes
 
 - If the optimizer server is unreachable, downloads from the browser page and
-  from the older on-reader list fail; they don't fall back to J-Novel Club on
+  from the list on older firmware fail; they don't fall back to J-Novel Club on
   their own. Untick **Use the optimizer server** to download directly until
   it's back. The dessen app falls back to J-Novel Club by itself.
 - Through the optimizer, the first download of a volume may take a while
