@@ -1,17 +1,14 @@
 // J-Novel Club setup for the reader. Collects the account email and password,
 // plus the optional optimizer server's URL and password, in the browser and
-// stores them in config.json in the plugin's folder. The
-// on-device screen (device.json) then signs in silently, lists your library
-// 10 volumes a page and downloads each as an EPUB. The firmware only offers
-// {page} (1-based) and J-Novel Club pages with skip, so device.json uses a
-// "Latest 10" list (skip=0) plus an "Older volumes" list with skip={page}0:
-// page 1 skips 10, page 2 skips 20, and so on. No arithmetic needed.
+// stores them in config.json in the plugin's folder. The reader's own app
+// (app.bin, source in app/) reads the same config.json, and can also sign in
+// on the reader itself.
 //
 // The card also has a library page for big libraries: volumes grouped by
 // series, with search, sorting, hidden series, "already on the reader" marks
 // and multi-select. Selected volumes are sent with api.fetchToSd, so the
 // reader downloads them straight to the SD card. Hidden series only affect
-// this page; the on-device list can't filter.
+// this page; the reader app lists everything.
 //
 // Ordering books and buying coins are deliberately not supported: this plugin
 // only fetches what you already own.
@@ -19,7 +16,7 @@ CrossPoint.registerPlugin(async (container, api) => {
   const CONFIG_PATH = api.dir + '/config.json';
   const LOGIN_URL = 'https://labs.j-novel.club/app/v2/auth/login?format=json';
   const ME_URL = 'https://labs.j-novel.club/app/v2/me?format=json';
-  // device.json downloads from {cfg.api_base}/app/v2/me/library/volume/{id}:
+  // The reader app downloads from {cfg.api_base}/app/v2/me/library/volume/{id}:
   // J-Novel Club itself, or the optimizer server, which answers that same
   // request with a link to the optimized EPUB.
   const JNC_BASE = 'https://labs.j-novel.club';
@@ -90,9 +87,8 @@ CrossPoint.registerPlugin(async (container, api) => {
   // config.json keys:
   //   server, optimizer_key  the optimizer's URL and password, kept even while
   //                          the optimizer is turned off
-  //   use_server             "on" / "off" (strings: the firmware reads config.json
-  //                          as a flat map of template values)
-  //   api_base, server_key   what device.json actually uses: the optimizer and its
+  //   use_server             "on" / "off"
+  //   api_base, server_key   what the reader app actually uses: the optimizer and its
   //                          password when it is in use, else J-Novel Club and "".
   //                          server_key is emptied when off so the optimizer
   //                          password is never sent to J-Novel Club.

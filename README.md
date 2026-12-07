@@ -6,13 +6,16 @@ fetches volumes already in your library; it does not order books or buy coins.
 
 This plugin has relied on https://github.com/Anpanator/jnc-downloader and uses the same license.
 
-## New with firmware that runs dessen apps
+## Requirements
 
-Newer CrossPoint firmware can run small apps from the SD card ("dessen"
-apps). On that firmware the plugin runs its own app, which adds:
+CrossPoint firmware that runs dessen apps (small apps loaded from the SD
+card). The plugin is an app (`app.bin`) that runs on the reader, plus a card on
+the device web page. Firmware without dessen apps can't run it.
+
+## What it does
 
 - **Sign in on the reader.** Type your J-Novel Club email and password with
-  the reader's keyboard; the web page is no longer needed to get started.
+  the reader's keyboard; the web page is optional.
 - **Your whole library, by series.** The app reads your full library once,
   keeps it on the SD card, and lists it by series from A to Z, with each
   series' volumes in order. Later starts show it at once.
@@ -26,15 +29,11 @@ apps). On that firmware the plugin runs its own app, which adds:
   answer, the download comes straight from J-Novel Club instead of failing.
 - **Expired sign-ins are renewed** without any action from you.
 
-Older firmware ignores the app and keeps working as before. Details are in
-[On the reader](#on-the-reader)
-below.
+## Set up
 
-## Set up (once, from a browser)
-
-With firmware that runs dessen apps you can skip this and sign in on the reader
-instead (**Settings and account → Sign in to J-Novel Club**). The optimizer
-server's URL and password are still set here.
+Sign in on the reader (**Plugins → J-Novel Club → Settings and account → Sign
+in to J-Novel Club**), or from a browser as below. The optimizer server's URL
+and password can only be set from the browser.
 
 1. Open the device web page → **Settings** → the J-Novel Club card.
 2. Enter your J-Novel Club email and password.
@@ -56,20 +55,11 @@ server's URL and password are still set here.
 |---|---|---|
 | Downloads from | J-Novel Club | your server, which fetches from J-Novel Club |
 | File | the original EPUB | images shrunk, fonts stripped (server settings) |
-| Format check | on the reader: none, the first download J-Novel Club lists is saved as-is; from the browser: the EPUB is picked, PDF-only volumes are skipped | only valid EPUBs are delivered; PDF-only volumes are refused |
-
-Without a server, a volume J-Novel Club offers only as a PDF (manga, for
-example) could be saved from the reader under an `.epub` name and fail to
-open. Sending it from the browser page skips it instead. Only the optimizer
-server checks that the file itself is a valid EPUB.
+| Format check | the EPUB is picked and PDF-only volumes are skipped; the reader app also checks the file is an EPUB | only valid EPUBs are delivered; PDF-only volumes are refused |
 
 ## Use
 
 ### On the reader
-
-This needs CrossPoint firmware that runs dessen apps. The plugin opens its own
-app (`app.bin`). For older firmware, see
-[On older firmware](#on-older-firmware) below.
 
 1. Go to **Plugins → J-Novel Club**.
 2. The first time, choose **Settings and account → Sign in to J-Novel Club**
@@ -108,23 +98,6 @@ To build `app.bin` yourself, see `app/Makefile` (it needs a
 and PlatformIO's RISC-V toolchain); `make test` runs the app against a fake
 J-Novel Club in dessen's desktop runner.
 
-### On older firmware
-
-Firmware that can't run dessen apps ignores `app.bin` and shows a simpler
-list from `device.json` instead. Sign in on the web page first (see Set up).
-
-1. Go to **Plugins → J-Novel Club**.
-2. Pick **Latest 10** for your ten newest volumes, or **Older volumes** to page
-   through the rest, ten at a time. Press Confirm (or tap) on a volume to
-   download it to `/J-Novel Club/`.
-
-This list is always newest first, without series. It downloads the first file
-J-Novel Club lists for a volume, which for some manga is a PDF saved under an
-`.epub` name that won't open; use **Send** on the browser page instead, or the
-optimizer server. The firmware asks for pages by number while J-Novel Club
-wants "skip this many volumes", so the list uses ten volumes a page: page 2
-skips 20.
-
 ### From the browser: your full library
 
 1. On the J-Novel Club card, under **Library**, tap **Load library**.
@@ -142,10 +115,9 @@ skips 20.
 
 ## Notes
 
-- If the optimizer server is unreachable, downloads from the browser page and
-  from the list on older firmware fail; they don't fall back to J-Novel Club on
-  their own. Untick **Use the optimizer server** to download directly until
-  it's back. The dessen app falls back to J-Novel Club by itself.
+- If the optimizer server is unreachable, the reader app downloads straight
+  from J-Novel Club. Sending from the browser page fails instead; untick
+  **Use the optimizer server** to send directly until it's back.
 - Through the optimizer, the first download of a volume may take a while
   while the server works; repeats are instant.
 - Sign-in only works with an account created directly on J-Novel Club. Accounts
@@ -154,9 +126,9 @@ skips 20.
   with a download error. Through the optimizer, so do volumes J-Novel Club only
   offers in another format (such as PDF), and files that aren't valid EPUBs or
   are unsafe to unpack; nothing is saved.
-- After updating the plugin, open the web card once: it updates your saved
-  settings for this version (the device can't download until it has). If you
-  use a server and see a request for the optimizer password, add it and Save.
+- If you use an optimizer server, open the web card once after updating the
+  plugin: it updates your saved settings for this version. If you see a
+  request for the optimizer password, add it and Save.
 - Using a server needs [Matcha-Epub-Optimizer](https://github.com/meguminnet/Matcha-Epub-Optimizer) from the same release or later: older
   servers don't answer the request the plugin now makes.
 - Files sent from the browser replace characters the SD card can't store

@@ -4,7 +4,6 @@ import test from 'node:test';
 import vm from 'node:vm';
 
 import { MockDevice, MockJnc, OPTIMIZER, OPTIMIZER_KEY, defaultVolumes } from './mock-device.mjs';
-import { DeviceScreen } from './device-firmware.mjs';
 
 const root = new URL('../', import.meta.url);
 const PLUGIN_DIR = '/plugins/jnc';
@@ -80,36 +79,6 @@ test('manifest.json has the fields the store and settings page need', async () =
   const m = JSON.parse(await readFile(new URL('manifest.json', root), 'utf8'));
   for (const k of ['title', 'mount', 'description', 'author', 'version']) assert.ok(m[k], k);
   assert.ok(['settings', 'files'].includes(m.mount));
-});
-
-test('manifest and device.json versions agree', async () => {
-  const m = JSON.parse(await readFile(new URL('manifest.json', root), 'utf8'));
-  const d = JSON.parse(await readFile(new URL('device.json', root), 'utf8'));
-  assert.equal(d.version, m.version);
-});
-
-test('device.json is under the firmware size cap and within limits', async () => {
-  const raw = await readFile(new URL('device.json', root), 'utf8');
-  assert.ok(raw.length < 8 * 1024, 'device.json must be < 8 KB');
-  const d = JSON.parse(raw);
-  assert.ok(d.browse.page_size <= 16, 'page_size is capped at 16');
-  assert.equal(d.browse.format, 'json');
-  assert.ok(d.browse.fields.title);
-});
-
-test('device.json only uses template variables the firmware knows', async () => {
-  const raw = await readFile(new URL('device.json', root), 'utf8');
-  const known = /^(token|page|limit|query|query_raw|id|title|author|url|md5|dest|cfg\.[A-Za-z_]+)$/;
-  // Skip JSON-escaped braces inside body strings: only {name} tokens count.
-  for (const m of raw.matchAll(/\{([A-Za-z_.]+)\}/g)) assert.match(m[1], known, 'unknown template {' + m[1] + '}');
-});
-
-test('every {cfg.KEY} device.json reads is written by plugin.js', async () => {
-  const raw = await readFile(new URL('device.json', root), 'utf8');
-  const keys = [...raw.matchAll(/\{cfg\.([A-Za-z_]+)\}/g)].map((m) => m[1]);
-  const page = await configured();
-  const cfg = page.savedConfig();
-  for (const k of new Set(keys)) assert.ok(k in cfg, 'config.json is missing "' + k + '"');
 });
 
 // --- web page: configuration -----------------------------------------------------
@@ -284,108 +253,3 @@ test('titles from the API are escaped before they reach innerHTML', async () => 
   await page.click('jn-lib-load');
   assert.ok(!page.list().includes('<img'));
 });
-
-// --- on-device screen (device.json) ---------------------------------------------------
-
-async function deviceScreen(page) {
-  const manifest = JSON.parse(await readFile(new URL('device.json', root), 'utf8'));
-  const screen = new DeviceScreen(manifest, page.device);
-  screen.load(PLUGIN_DIR);
-  return screen;
-}
-
-test('device screen: signs in silently and lists the library', async () => {
-  const page = await configured();
-  const screen = await deviceScreen(page);
-  const { items, hasMore, error } = screen.browse({ list: 0 });
-  assert.equal(error, undefined);
-  assert.equal(items.length, 5);
-  assert.equal(hasMore, false);
-  assert.equal(items[0].id, 'v1');
-  assert.ok(items[0].title);
-  const browseReq = page.jnc.requests.find((r) => r.url.includes('/me/library?'));
-  assert.match(browseReq.headers.Authorization, /^Bearer tok-/);
-});
-
-function bigLibrary(n) {
-  return Array.from({ length: n }, (_, i) => ({
-    id: 'b' + i, title: 'Big Volume ' + String(i).padStart(3, '0'), number: i,
-    serie: { id: 'sb', slug: 'big', title: 'Big' },
-    downloads: [{ type: 'EPUB', link: 'https://dl.j-novel.club/dl/b' + i + '.epub' }] }));
-}
-
-// The firmware only offers {page} (1-based) and {limit}; J-Novel Club pages by
-// skip. device.json bridges them with a "Latest" list plus "skip={page}0".
-test('device screen: the lists together reach the whole library, page by page', async () => {
-  for (const n of [3, 10, 11, 20, 21, 45, 101]) {
-    const page = await configured({ jnc: new MockJnc({ volumes: bigLibrary(n), pageLimit: 50 }) });
-    const screen = await deviceScreen(page);
-    const seen = [];
-    const latest = screen.browse({ list: 0 });
-    assert.equal(latest.hasMore, false, 'the Latest list is a single page');
-    seen.push(...latest.items.map((i) => i.id));
-    for (let p = 1; p < 50; p++) {
-      const { items, hasMore } = screen.browse({ list: 1, page: p });
-      seen.push(...items.map((i) => i.id));
-      if (!hasMore) break;
-    }
-    const expected = bigLibrary(n).map((v) => v.id);
-    assert.deepEqual(seen, expected, n + ' volumes: every volume once, in order');
-  }
-});
-
-test('device screen: page size and requests stay within the firmware limits', async () => {
-  const page = await configured({ jnc: new MockJnc({ volumes: bigLibrary(45) }) });
-  const screen = await deviceScreen(page);
-  assert.ok(screen.m.browse.page_size <= 16);
-  assert.equal(screen.browse({ list: 0 }).items.length, screen.m.browse.page_size);
-  assert.equal(screen.browse({ list: 1, page: 2 }).items[0].id, 'b20');
-  const skips = page.jnc.requests.filter((r) => r.url.includes('/me/library?')).map((r) => new URL(r.url).searchParams.get('skip'));
-  assert.deepEqual(skips, ['0', '20']);
-});
-
-test('device screen: downloads an EPUB into /J-Novel Club', async () => {
-  const page = await configured();
-  const screen = await deviceScreen(page);
-  const [first] = screen.browse({ list: 0 }).items;
-  const r = screen.download(first);
-  assert.equal(r.ok, true, r.error);
-  assert.equal(r.dest, '/J-Novel Club/Ascendance of a Bookworm_ Part 1 Volume 1.epub');
-  assert.equal(r.body, 'FILE:/dl/v1.epub');
-});
-
-test('device screen: downloading through the optimizer sends the key on the hop only', async () => {
-  const page = await configured({ fill: { server: OPTIMIZER, key: OPTIMIZER_KEY } });
-  const screen = await deviceScreen(page);
-  const [first] = screen.browse({ list: 0 }).items;
-  const r = screen.download(first);
-  assert.equal(r.ok, true, r.error);
-  assert.equal(r.body, 'OPT:/files/v1.epub');
-});
-
-// The firmware's url_path is a plain dotted path, so direct downloads take the
-// first entry of `downloads`. The row subtitle stays the short title (it carries
-// the volume number), so PDF-first volumes are not flagged on the reader.
-test('device screen: each row shows the short title (volume number) underneath', async () => {
-  const page = await configured();
-  const screen = await deviceScreen(page);
-  const [first] = screen.browse({ list: 0 }).items;
-  assert.equal(first.author, 'Ascendance of a Bookworm: Part 1 Volume 1');
-});
-
-test('device screen: through the optimizer a PDF-first volume still arrives as an EPUB', async () => {
-  const page = await configured({ fill: { server: OPTIMIZER, key: OPTIMIZER_KEY } });
-  const screen = await deviceScreen(page);
-  const manga = screen.browse({ list: 0 }).items.find((i) => i.id === 'v3');
-  const r = screen.download(manga);
-  assert.equal(r.ok, true, r.error);
-  assert.equal(r.body, 'OPT:/files/v3.epub');
-});
-
-test('device screen: direct download of a PDF-first volume saves the PDF (firmware cannot filter)',
-  { todo: 'unfixable in device.json: use the optimizer or Send from the web card' }, async () => {
-    const page = await configured();
-    const screen = await deviceScreen(page);
-    const manga = screen.browse({ list: 0 }).items.find((i) => i.id === 'v3');
-    assert.equal(screen.download(manga).body, 'FILE:/dl/v3.epub');
-  });
